@@ -4,7 +4,11 @@ import {
   ISmsMessage,
   ISmsResponse,
   ISmsConfig,
+  ISmsCallOptions,
+  ISmsCreditResult,
   ISmsDriverCapabilities,
+  ISmsInquiryResult,
+  ISmsLogEvent,
   ISmsStatusResult,
   DriverType,
   SmsException,
@@ -28,7 +32,13 @@ export class SmsService {
   private readonly coreService: CoreSmsService;
 
   constructor(@Inject(SMS_CONFIG) private readonly config: ISmsConfig) {
-    this.coreService = new CoreSmsService(config);
+    // Unless the application supplies its own logger, route sms-core's safe
+    // log events (ids, codes, masked destination) to the Nest logger.
+    this.coreService = new CoreSmsService(
+      config.logger === undefined
+        ? { ...config, logger: event => this.logCoreEvent(event) }
+        : config
+    );
     this.logger.log(
       'SMS Service initialized with default driver: ' + config.defaultDriver
     );
@@ -58,7 +68,10 @@ export class SmsService {
    * });
    * ```
    */
-  async verify(message: ISmsMessage): Promise<ISmsResponse> {
+  async verify(
+    message: ISmsMessage,
+    options?: ISmsCallOptions
+  ): Promise<ISmsResponse> {
     const startTime = Date.now();
 
     try {
@@ -66,7 +79,7 @@ export class SmsService {
         `Sending verification SMS to ${maskPhone(message.to)} using template ${message.template}`
       );
 
-      const response = await this.coreService.verify(message);
+      const response = await this.coreService.verify(message, options);
 
       const duration = Date.now() - startTime;
 
@@ -76,7 +89,7 @@ export class SmsService {
         );
       } else {
         this.logger.warn(
-          `SMS sending failed for ${maskPhone(message.to)}: ${redactPhones(String(response.error))} (${response.errorCode}, ${response.certainty})`
+          `SMS sending failed for ${maskPhone(message.to)}: ${redactPhones(String(response.error))} (${response.errorCode}, ${response.state})`
         );
       }
 
@@ -102,6 +115,15 @@ export class SmsService {
 
       throw error;
     }
+  }
+
+  /** Write one of sms-core's safe log events through the Nest logger. */
+  private logCoreEvent(event: ISmsLogEvent): void {
+    const { level, event: name, ...fields } = event;
+    const line = `${name} ${JSON.stringify(fields)}`;
+    if (level === 'error') this.logger.error(line);
+    else if (level === 'warn') this.logger.warn(line);
+    else this.logger.debug(line);
   }
 
   /**
@@ -142,9 +164,10 @@ export class SmsService {
    */
   async getStatus(
     messageId: string,
-    driver?: DriverType
+    driver?: DriverType,
+    options?: ISmsCallOptions
   ): Promise<ISmsStatusResult> {
-    return this.coreService.getStatus(messageId, driver);
+    return this.coreService.getStatus(messageId, driver, options);
   }
 
   /**
@@ -152,9 +175,37 @@ export class SmsService {
    */
   async getStatuses(
     messageIds: readonly string[],
-    driver?: DriverType
+    driver?: DriverType,
+    options?: ISmsCallOptions
   ): Promise<ISmsStatusResult[]> {
-    return this.coreService.getStatuses(messageIds, driver);
+    return this.coreService.getStatuses(messageIds, driver, options);
+  }
+
+  /**
+   * Remaining account credit on a driver. Never throws for provider failures;
+   * a driver without a credit lookup returns `supported: false`.
+   */
+  async getCredit(
+    driver?: DriverType,
+    options?: ISmsCallOptions
+  ): Promise<ISmsCreditResult> {
+    return this.coreService.getCredit(driver, options);
+  }
+
+  /**
+   * Ask the provider about a send by the caller's own reference. Returns
+   * `supported: false` where the send operation has no reliable reference.
+   */
+  async inquireByClientReference(
+    clientReference: string,
+    driver?: DriverType,
+    options?: ISmsCallOptions
+  ): Promise<ISmsInquiryResult> {
+    return this.coreService.inquireByClientReference(
+      clientReference,
+      driver,
+      options
+    );
   }
 
   /**
@@ -299,9 +350,9 @@ export class SmsService {
             ),
             errorCode:
               error instanceof SmsException ? error._code : 'UNKNOWN_ERROR',
-            certainty: definite ? 'REJECTED' : 'UNKNOWN',
+            state: definite ? 'NOT_SUBMITTED' : 'UNKNOWN',
             submissionStatus: definite ? 'rejected' : 'unknown',
-            ...(definite ? { rejection: 'OTHER' as const } : {}),
+            fallbackEligible: false,
           };
 
           if (failFast) {

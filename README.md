@@ -73,15 +73,18 @@ export class OtpService {
 ## Fallback safety
 
 Fallback is opt-in. The explicit message driver, or otherwise the default, is tried first;
-the configured order follows with duplicates removed. Only a `REJECTED` outcome whose
-`rejection` is not `RECIPIENT` advances. Timeouts, network failures after send, HTTP 5xx and
-unparseable responses are `UNKNOWN` and stop, because the provider may already have accepted
-the SMS. No provider is retried. Set `fallback: { disabled: true }` (or
-`SMS_FALLBACK_DISABLED=true`) to switch in-call fallback off even for messages that ask for it.
+the configured order follows with duplicates removed. Only a result with
+`fallbackEligible: true` advances: a definite, verified, non-recipient `REJECTED`, or a
+`NOT_SUBMITTED` the caller did not cause by aborting. Timeouts, network failures after send,
+HTTP 5xx, unparseable responses and unclassified provider codes are `UNKNOWN` and stop,
+because the provider may already have accepted the SMS. No provider is retried. Set
+`fallback: { disabled: true }` (or `SMS_FALLBACK_DISABLED=true`) to switch in-call fallback
+off even for messages that ask for it.
 
-An accepted submission is not a delivery receipt; use `getStatus()` for that. Inspect
-`certainty` (`ACCEPTED`, `REJECTED`, `UNKNOWN`), `rejection`, `driver`, `requestId`, and the
-sanitized `attempts` array. Attempt metadata excludes recipients,
+An accepted submission is not a delivery receipt; use `getStatus()` for that. Inspect `state`
+(`ACCEPTED`, `REJECTED`, `NOT_SUBMITTED`, `UNKNOWN`), `fault`, `fallbackEligible`, `driver`,
+`requestId`, and the sanitized `attempts` array. Results carry no raw provider response.
+Attempt metadata excludes recipients,
 templates, tokens, credentials, and raw responses.
 
 ## Configuration from `ConfigService`
@@ -162,10 +165,16 @@ message content or credentials.
 - `verify(message)` submits one template SMS with the shared core contract.
 - `verifyBulk(messages, options)` applies that same contract to each message with bounded
   batch concurrency.
-- `getStatus(messageId, driver?)` and `getStatuses(messageIds, driver?)` look up delivery
-  status (`PENDING`, `DELIVERED`, `UNDELIVERED`, `BLOCKED`, `UNKNOWN`, plus the raw
-  `providerCode`). They do not throw for provider failures; a driver without status support
-  returns `supported: false`.
+- `verify(message, { signal, timeout })` and every lookup below accept an `AbortSignal` and a
+  per-call timeout. Sends are never retried.
+- `getStatus(messageId, driver?, options?)` and `getStatuses(messageIds, driver?, options?)`
+  look up delivery status (`PENDING`, `DELIVERED`, `UNDELIVERED`, `BLOCKED`, `UNKNOWN`, plus
+  the raw `providerCode`). They do not throw for provider failures; a driver without status
+  support returns `supported: false`.
+- `getCredit(driver?, options?)` returns `{ value, unit, observedAt }` where the provider
+  exposes a balance.
+- `inquireByClientReference(ref, driver?, options?)` returns `supported: false` on every
+  built-in driver: none of their send operations has a reliable client reference.
 - `getCapabilities(driver?)` returns the driver's capability flags and token rules.
 - `createVerificationMessage(...)` creates a typed request.
 - `getAvailableDrivers()` returns drivers whose configuration validates.
@@ -183,9 +192,11 @@ before it is sent. See the
 ## Logging
 
 The service never logs a full recipient number: numbers are masked as `0912***4567` in every
-log line, including error messages and stack traces. `maskPhone` and `redactPhones` are
-re-exported for your own logging. Do not log `response.data`; it is the raw provider response
-and can contain the recipient.
+log line, including error messages and stack traces. sms-core's own log events (ids,
+normalised codes and a masked destination; never arguments, credentials or message bodies)
+are written through the Nest `Logger` at `debug`, `warn` or `error` level. Set `logger` in
+the SMS config to receive those events yourself, or `logger: false` to drop them.
+`maskPhone` and `redactPhones` are re-exported for your own logging.
 
 ## Testing
 

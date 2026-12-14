@@ -9,19 +9,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Requires `@mirad-work/sms-core` `^0.7.0`. Read the
 [sms-core migration guide](https://github.com/mirad-work/sms-core/blob/main/MIGRATION.md#migrating-from-06x-to-070):
-its behaviour changes (exact pattern arguments, HTTP 5xx as an unknown outcome, the Melipayamak
-success test) apply to this adapter unchanged.
+its behaviour changes (no raw provider payload on results, exact pattern arguments, HTTP 5xx and
+unclassified codes as an unknown outcome, stricter fallback, the Melipayamak success test) apply to
+this adapter unchanged.
 
 ### Added
 
-- `getStatus(messageId, driver?)` and `getStatuses(messageIds, driver?)` for delivery status.
+- `verify(message, { signal, timeout })`: cancellable sends with a per-call timeout.
+- `getStatus()` and `getStatuses()` for delivery status, `getCredit()` for the account balance and
+  `inquireByClientReference()`, all passed through to sms-core.
 - `getCapabilities(driver?)` and re-exports of `SMS_DRIVER_CAPABILITIES`,
-  `getDriverCapabilities`, `validatePatternTokens`, `resolveCertainty`, `maskPhone`,
-  `redactPhones` and the new core types (`SmsCertainty`, `SmsRejectionCategory`,
-  `SmsDeliveryStatus`, `ISmsStatusResult`, `ISmsDriverCapabilities`, ...).
+  `getDriverCapabilities`, `validatePatternTokens`, `resolveSubmissionState`, `maskPhone`,
+  `redactPhones` and the new core types (`SmsSubmissionState`, `SmsFault`, `SmsDeliveryStatus`,
+  `ISmsStatusResult`, `ISmsCreditResult`, `ISmsCallOptions`, `ISmsLogEvent`, ...).
 - `SMS_MELIPAYAMAK_API_KEY` is passed as `apiKey`; `SMS_FALLBACK_DISABLED=true` switches in-call
   fallback off entirely.
-- `verifyBulk()` error entries carry `certainty` (`REJECTED` for validation and configuration
+- `verifyBulk()` error entries carry `state` (`NOT_SUBMITTED` for validation and configuration
   errors, `UNKNOWN` for anything else thrown).
 
 ### Security
@@ -31,7 +34,9 @@ success test) apply to this adapter unchanged.
 
 ### Changed
 
-- Failure log lines include the outcome certainty.
+- sms-core's driver log events go through the Nest `Logger` instead of the console, unless the SMS
+  config sets its own `logger`.
+- Failure log lines include the outcome state.
 
 ## [0.6.0] - 2026-09-25
 

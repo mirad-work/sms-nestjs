@@ -591,7 +591,7 @@ describe('SmsService phone number redaction', () => {
       success: false,
       error: `receptor ${phone} is invalid`,
       errorCode: 'X',
-      certainty: 'REJECTED',
+      state: 'REJECTED',
     });
     await echoing.verify(message);
     lines.push(...echoLog);
@@ -630,12 +630,12 @@ describe('SmsService phone number redaction', () => {
 
     expect(rejected).toMatchObject({
       success: false,
-      certainty: 'REJECTED',
+      state: 'NOT_SUBMITTED',
       error: 'Recipient 0912***0000 is not allowed',
     });
     expect(unknown).toMatchObject({
       success: false,
-      certainty: 'UNKNOWN',
+      state: 'UNKNOWN',
       submissionStatus: 'unknown',
       error: 'reset while sending to 0912***0000',
     });
@@ -645,7 +645,7 @@ describe('SmsService phone number redaction', () => {
 describe('SmsService 0.7 core features', () => {
   const service = SmsService.create({
     defaultDriver: DriverType.MOCK,
-    drivers: { mock: { deliveryStatus: 'UNDELIVERED' } },
+    drivers: { mock: { deliveryStatus: 'UNDELIVERED', credit: 77 } },
   });
 
   beforeEach(() => {
@@ -656,7 +656,7 @@ describe('SmsService 0.7 core features', () => {
     jest.restoreAllMocks();
   });
 
-  it('reports outcome certainty on send results', async () => {
+  it('reports outcome state on send results', async () => {
     const accepted = await service.verify({
       to: '09120000000',
       template: 'verify',
@@ -668,11 +668,11 @@ describe('SmsService 0.7 core features', () => {
       tokens: { code: '' },
     });
 
-    expect(accepted).toMatchObject({ success: true, certainty: 'ACCEPTED' });
+    expect(accepted).toMatchObject({ success: true, state: 'ACCEPTED' });
     expect(rejected).toMatchObject({
       success: false,
-      certainty: 'REJECTED',
-      rejection: 'PATTERN',
+      state: 'NOT_SUBMITTED',
+      fault: 'PATTERN',
     });
   });
 
@@ -694,6 +694,59 @@ describe('SmsService 0.7 core features', () => {
       { status: 'UNDELIVERED' },
       { status: 'UNKNOWN' },
     ]);
+  });
+
+  it('exposes credit, client-reference inquiry and cancellation', async () => {
+    const aborted = new AbortController();
+    aborted.abort();
+
+    await expect(service.getCredit()).resolves.toMatchObject({
+      supported: true,
+      value: 77,
+      unit: 'SMS',
+    });
+    await expect(
+      service.inquireByClientReference('attempt-1')
+    ).resolves.toMatchObject({
+      supported: false,
+      clientReference: 'attempt-1',
+    });
+    await expect(
+      service.verify(
+        { to: '+989120000000', template: 'verify', tokens: { code: '1' } },
+        { signal: aborted.signal }
+      )
+    ).resolves.toMatchObject({
+      state: 'NOT_SUBMITTED',
+      errorCode: 'ABORTED_BEFORE_SEND',
+    });
+  });
+
+  it('routes core log events to the Nest logger unless a logger is given', async () => {
+    const message = {
+      to: '+989120000000',
+      template: 'verify',
+      tokens: { code: '1' },
+    };
+    const debugSpy = jest.spyOn(service['logger'], 'debug');
+    const consoleSpy = jest.spyOn(console, 'info');
+
+    await service.verify(message);
+
+    expect(consoleSpy).not.toHaveBeenCalled();
+    expect(debugSpy).toHaveBeenCalledWith(
+      expect.stringContaining('submit.result')
+    );
+    expect(JSON.stringify(debugSpy.mock.calls)).not.toContain('9120000000');
+
+    const events: string[] = [];
+    const custom = SmsService.create({
+      defaultDriver: DriverType.MOCK,
+      drivers: { mock: {} },
+      logger: event => events.push(event.event),
+    });
+    await custom.verify(message);
+    expect(events).toEqual(['submit.start', 'submit.result']);
   });
 
   it('exposes driver capabilities', () => {
