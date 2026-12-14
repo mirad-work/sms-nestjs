@@ -62,7 +62,7 @@ export class OtpService {
         [DriverType.KAVENEGAR]: { template: 'otp-payehsho' },
         [DriverType.MELIPAYAMAK]: {
           template: '496378',
-          tokens: { one: token },
+          tokens: [token],
         },
       },
     });
@@ -73,12 +73,15 @@ export class OtpService {
 ## Fallback safety
 
 Fallback is opt-in. The explicit message driver, or otherwise the default, is tried first;
-the configured order follows with duplicates removed. Only provider/HTTP-confirmed
-rejections advance. Timeout, network, and other ambiguous results stop because the provider
-may already have accepted the SMS. Invalid recipients are terminal. No provider is retried.
+the configured order follows with duplicates removed. Only a `REJECTED` outcome whose
+`rejection` is not `RECIPIENT` advances. Timeouts, network failures after send, HTTP 5xx and
+unparseable responses are `UNKNOWN` and stop, because the provider may already have accepted
+the SMS. No provider is retried. Set `fallback: { disabled: true }` (or
+`SMS_FALLBACK_DISABLED=true`) to switch in-call fallback off even for messages that ask for it.
 
-An accepted submission is not a delivery receipt. Inspect `submissionStatus`, `driver`,
-`requestId`, and the sanitized `attempts` array. Attempt metadata excludes recipients,
+An accepted submission is not a delivery receipt; use `getStatus()` for that. Inspect
+`certainty` (`ACCEPTED`, `REJECTED`, `UNKNOWN`), `rejection`, `driver`, `requestId`, and the
+sanitized `attempts` array. Attempt metadata excludes recipients,
 templates, tokens, credentials, and raw responses.
 
 ## Configuration from `ConfigService`
@@ -107,7 +110,8 @@ SMS_SMSIR_URL=https://api.sms.ir/v1/
 SMS_SMSIR_API_KEY=...
 SMS_MELIPAYAMAK_URL=https://rest.payamak-panel.com/api/SendSMS/
 SMS_MELIPAYAMAK_USERNAME=...
-SMS_MELIPAYAMAK_PASSWORD=...
+SMS_MELIPAYAMAK_PASSWORD=...   # or:
+SMS_MELIPAYAMAK_API_KEY=...
 SMS_IPPANEL_URL=https://api2.ippanel.com/
 SMS_IPPANEL_API_KEY=...
 SMS_IPPANEL_LINE_NUMBER=...
@@ -158,11 +162,30 @@ message content or credentials.
 - `verify(message)` submits one template SMS with the shared core contract.
 - `verifyBulk(messages, options)` applies that same contract to each message with bounded
   batch concurrency.
+- `getStatus(messageId, driver?)` and `getStatuses(messageIds, driver?)` look up delivery
+  status (`PENDING`, `DELIVERED`, `UNDELIVERED`, `BLOCKED`, `UNKNOWN`, plus the raw
+  `providerCode`). They do not throw for provider failures; a driver without status support
+  returns `supported: false`.
+- `getCapabilities(driver?)` returns the driver's capability flags and token rules.
 - `createVerificationMessage(...)` creates a typed request.
 - `getAvailableDrivers()` returns drivers whose configuration validates.
 - `getServiceInfo()` returns sanitized static configuration and fallback status.
 - `healthCheck()` checks local configuration only; it does not contact providers or assert
   provider availability/delivery health.
+
+Pattern arguments are exact in sms-core 0.7: pass Melipayamak arguments as an ordered array,
+Kavenegar arguments as `token`/`token2`/`token3`/`token10`/`token20`, and SMS.ir or IPPanel
+arguments by their template parameter names. A missing or empty value rejects the message
+before it is sent. See the
+[sms-core README](https://github.com/mirad-work/sms-core#pattern-sends) and its
+[migration guide](https://github.com/mirad-work/sms-core/blob/main/MIGRATION.md).
+
+## Logging
+
+The service never logs a full recipient number: numbers are masked as `0912***4567` in every
+log line, including error messages and stack traces. `maskPhone` and `redactPhones` are
+re-exported for your own logging. Do not log `response.data`; it is the raw provider response
+and can contain the recipient.
 
 ## Testing
 

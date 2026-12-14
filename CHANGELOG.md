@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - TBD
+
+Requires `@mirad-work/sms-core` `^0.7.0`. Read the
+[sms-core migration guide](https://github.com/mirad-work/sms-core/blob/main/MIGRATION.md#migrating-from-06x-to-070):
+its behaviour changes (exact pattern arguments, HTTP 5xx as an unknown outcome, the Melipayamak
+success test) apply to this adapter unchanged.
+
+### Added
+
+- `getStatus(messageId, driver?)` and `getStatuses(messageIds, driver?)` for delivery status.
+- `getCapabilities(driver?)` and re-exports of `SMS_DRIVER_CAPABILITIES`,
+  `getDriverCapabilities`, `validatePatternTokens`, `resolveCertainty`, `maskPhone`,
+  `redactPhones` and the new core types (`SmsCertainty`, `SmsRejectionCategory`,
+  `SmsDeliveryStatus`, `ISmsStatusResult`, `ISmsDriverCapabilities`, ...).
+- `SMS_MELIPAYAMAK_API_KEY` is passed as `apiKey`; `SMS_FALLBACK_DISABLED=true` switches in-call
+  fallback off entirely.
+- `verifyBulk()` error entries carry `certainty` (`REJECTED` for validation and configuration
+  errors, `UNKNOWN` for anything else thrown).
+
+### Security
+
+- Recipient phone numbers are no longer logged. The four log lines that printed `message.to` now
+  print a masked number (`0912***4567`), and error messages and stack traces are redacted too.
+
+### Changed
+
+- Failure log lines include the outcome certainty.
+
 ## [0.6.0] - 2026-09-25
 
 Requires `@mirad-work/sms-core` `^0.6.1`.

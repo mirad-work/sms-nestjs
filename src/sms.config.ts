@@ -58,6 +58,9 @@ export class NestSmsConfigHelper {
         order: NestSmsConfigHelper.parseDriverOrder(
           configService.get<string>('SMS_FALLBACK_ORDER')
         ),
+        ...(configService.get<string>('SMS_FALLBACK_DISABLED') === 'true'
+          ? { disabled: true }
+          : {}),
       },
       drivers: {},
     };
@@ -95,15 +98,24 @@ export class NestSmsConfigHelper {
     const melipayamakUsername = configService.get<string>(
       'SMS_MELIPAYAMAK_USERNAME'
     );
-    const melipayamakPassword =
-      configService.get<string>('SMS_MELIPAYAMAK_PASSWORD') ||
-      configService.get<string>('SMS_MELIPAYAMAK_API_KEY');
+    const melipayamakPassword = configService.get<string>(
+      'SMS_MELIPAYAMAK_PASSWORD'
+    );
+    const melipayamakApiKey = configService.get<string>(
+      'SMS_MELIPAYAMAK_API_KEY'
+    );
 
-    if (melipayamakUrl || melipayamakUsername || melipayamakPassword) {
+    if (
+      melipayamakUrl ||
+      melipayamakUsername ||
+      melipayamakPassword ||
+      melipayamakApiKey
+    ) {
       config.drivers.melipayamak = {
         url: melipayamakUrl || 'https://rest.payamak-panel.com/api/SendSMS/',
         username: melipayamakUsername || '',
-        password: melipayamakPassword || '',
+        ...(melipayamakPassword ? { password: melipayamakPassword } : {}),
+        ...(melipayamakApiKey ? { apiKey: melipayamakApiKey } : {}),
       };
     }
 
@@ -290,6 +302,8 @@ SMS_TIMEOUT=10000
 # The requested/default driver is always attempted first; this is the remaining order.
 SMS_FALLBACK_ENABLED=false
 SMS_FALLBACK_ORDER=smsir,melipayamak,ippanel
+# Hard switch: never fall back inside one call
+SMS_FALLBACK_DISABLED=false
 
 # Kavenegar Configuration
 SMS_KAVENEGAR_URL=https://api.kavenegar.com/v1/
@@ -304,7 +318,9 @@ SMS_SMSIR_LINE_NUMBER=your-smsir-line-number
 # Melipayamak Configuration
 SMS_MELIPAYAMAK_URL=https://rest.payamak-panel.com/api/SendSMS/
 SMS_MELIPAYAMAK_USERNAME=your-melipayamak-username
-SMS_MELIPAYAMAK_PASSWORD=your-melipayamak-password-or-api-key
+# Set the password, or the web-service ApiKey (sent in place of the password)
+SMS_MELIPAYAMAK_PASSWORD=your-melipayamak-password
+SMS_MELIPAYAMAK_API_KEY=your-melipayamak-api-key
 
 # IPPanel Configuration
 SMS_IPPANEL_URL=https://api2.ippanel.com/

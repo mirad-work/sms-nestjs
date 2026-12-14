@@ -514,3 +514,219 @@ describe('NestSmsConfigHelper', () => {
     expect(sample).toContain('SMS_FALLBACK_ORDER');
   });
 });
+
+describe('SmsService phone number redaction', () => {
+  // Fake numbers only.
+  const PHONES = ['09120000000', '+989120000000'];
+  const SUBSCRIBER = '9120000000';
+
+  const captureLogger = (service: SmsService): string[] => {
+    const lines: string[] = [];
+    (['log', 'debug', 'warn', 'error', 'verbose'] as const).forEach(level => {
+      jest
+        .spyOn(service['logger'], level)
+        .mockImplementation((...args: unknown[]) => {
+          lines.push(args.map(arg => String(arg)).join(' '));
+        });
+    });
+    (['info', 'error', 'warn', 'debug', 'log'] as const).forEach(level => {
+      jest.spyOn(console, level).mockImplementation((...args: unknown[]) => {
+        lines.push(args.map(arg => String(arg)).join(' '));
+      });
+    });
+    return lines;
+  };
+
+  const serviceWith = (mock: ISmsConfig['drivers']['mock']): SmsService =>
+    SmsService.create({ defaultDriver: DriverType.MOCK, drivers: { mock } });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it.each(PHONES)('never logs %s in full on any verify path', async phone => {
+    const lines: string[] = [];
+    const message: ISmsMessage = {
+      to: phone,
+      template: 'verify',
+      tokens: { code: '123456' },
+    };
+
+    // accepted, provider rejection, unknown outcome
+    for (const mock of [
+      {},
+      { shouldFail: true },
+      { failureMode: 'timeout' as const },
+    ]) {
+      const service = serviceWith(mock);
+      const logged = captureLogger(service);
+      await service.verify(message);
+      lines.push(...logged);
+    }
+
+    // core throws an SmsException that mentions the recipient
+    const throwing = serviceWith({});
+    const thrownLog = captureLogger(throwing);
+    jest
+      .spyOn(throwing['coreService'], 'verify')
+      .mockRejectedValue(
+        new MessageValidationException(`Recipient ${phone} is not allowed`)
+      );
+    await expect(throwing.verify(message)).rejects.toThrow();
+    lines.push(...thrownLog);
+
+    // core throws something unexpected that mentions the recipient
+    const unexpected = serviceWith({});
+    const unexpectedLog = captureLogger(unexpected);
+    jest
+      .spyOn(unexpected['coreService'], 'verify')
+      .mockRejectedValue(new Error(`socket closed while sending to ${phone}`));
+    await expect(unexpected.verify(message)).rejects.toThrow();
+    lines.push(...unexpectedLog);
+
+    // a failed response whose error text echoes the recipient
+    const echoing = serviceWith({});
+    const echoLog = captureLogger(echoing);
+    jest.spyOn(echoing['coreService'], 'verify').mockResolvedValue({
+      success: false,
+      error: `receptor ${phone} is invalid`,
+      errorCode: 'X',
+      certainty: 'REJECTED',
+    });
+    await echoing.verify(message);
+    lines.push(...echoLog);
+
+    // bulk sending
+    const bulk = serviceWith({ shouldFail: true });
+    const bulkLog = captureLogger(bulk);
+    await bulk.verifyBulk([message, { ...message, tokens: undefined }]);
+    lines.push(...bulkLog);
+
+    const output = lines.join('\n');
+    expect(output).toContain('Sending verification SMS to');
+    expect(output).toContain('SMS sending failed for');
+    expect(output).toContain('Unexpected error sending SMS to');
+    expect(output).toContain('***');
+    expect(output).not.toContain(SUBSCRIBER);
+    PHONES.forEach(full => expect(output).not.toContain(full));
+  });
+
+  it('masks the recipient in bulk error responses', async () => {
+    const service = serviceWith({});
+    captureLogger(service);
+    jest
+      .spyOn(service['coreService'], 'verify')
+      .mockRejectedValueOnce(
+        new MessageValidationException('Recipient 09120000000 is not allowed')
+      )
+      .mockRejectedValueOnce(new Error('reset while sending to 09120000000'));
+    const message: ISmsMessage = {
+      to: '09120000000',
+      template: 'verify',
+      tokens: { code: '1' },
+    };
+
+    const [rejected, unknown] = await service.verifyBulk([message, message]);
+
+    expect(rejected).toMatchObject({
+      success: false,
+      certainty: 'REJECTED',
+      error: 'Recipient 0912***0000 is not allowed',
+    });
+    expect(unknown).toMatchObject({
+      success: false,
+      certainty: 'UNKNOWN',
+      submissionStatus: 'unknown',
+      error: 'reset while sending to 0912***0000',
+    });
+  });
+});
+
+describe('SmsService 0.7 core features', () => {
+  const service = SmsService.create({
+    defaultDriver: DriverType.MOCK,
+    drivers: { mock: { deliveryStatus: 'UNDELIVERED' } },
+  });
+
+  beforeEach(() => {
+    jest.spyOn(console, 'info').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('reports outcome certainty on send results', async () => {
+    const accepted = await service.verify({
+      to: '09120000000',
+      template: 'verify',
+      tokens: { code: '1' },
+    });
+    const rejected = await service.verify({
+      to: '09120000000',
+      template: 'verify',
+      tokens: { code: '' },
+    });
+
+    expect(accepted).toMatchObject({ success: true, certainty: 'ACCEPTED' });
+    expect(rejected).toMatchObject({
+      success: false,
+      certainty: 'REJECTED',
+      rejection: 'PATTERN',
+    });
+  });
+
+  it('looks up delivery status through the core service', async () => {
+    const sent = await service.verify({
+      to: '09120000000',
+      template: 'verify',
+      tokens: { code: '1' },
+    });
+
+    await expect(service.getStatus(sent.messageId!)).resolves.toMatchObject({
+      status: 'UNDELIVERED',
+      supported: true,
+      driver: DriverType.MOCK,
+    });
+    await expect(
+      service.getStatuses([sent.messageId!, 'unknown-id'], DriverType.MOCK)
+    ).resolves.toMatchObject([
+      { status: 'UNDELIVERED' },
+      { status: 'UNKNOWN' },
+    ]);
+  });
+
+  it('exposes driver capabilities', () => {
+    expect(service.getCapabilities()).toMatchObject({
+      driver: DriverType.MOCK,
+      status: true,
+    });
+    expect(
+      service.getCapabilities(DriverType.MELIPAYAMAK).tokens
+    ).toMatchObject({ style: 'positional', separator: ';' });
+  });
+
+  it('reads the Melipayamak ApiKey and the fallback kill switch from config', () => {
+    const values: Record<string, string> = {
+      SMS_DEFAULT_DRIVER: 'melipayamak',
+      SMS_MELIPAYAMAK_USERNAME: 'user',
+      SMS_MELIPAYAMAK_API_KEY: 'api-key-value',
+      SMS_FALLBACK_DISABLED: 'true',
+    };
+    const configService = {
+      get: (key: string, fallback?: unknown) => values[key] ?? fallback,
+    } as unknown as ConfigService;
+
+    const config = NestSmsConfigHelper.createFromConfigService(configService);
+
+    expect(config.drivers.melipayamak).toEqual({
+      url: 'https://rest.payamak-panel.com/api/SendSMS/',
+      username: 'user',
+      apiKey: 'api-key-value',
+    });
+    expect(config.fallback?.disabled).toBe(true);
+    expect(
+      SmsService.create(config).isDriverAvailable(DriverType.MELIPAYAMAK)
+    ).toBe(true);
+  });
+});

@@ -4,8 +4,14 @@ import {
   ISmsMessage,
   ISmsResponse,
   ISmsConfig,
+  ISmsDriverCapabilities,
+  ISmsStatusResult,
   DriverType,
   SmsException,
+  MessageValidationException,
+  ConfigurationException,
+  maskPhone,
+  redactPhones,
 } from '@mirad-work/sms-core';
 import { SMS_CONFIG } from './interfaces/sms-module-options.interface';
 
@@ -57,7 +63,7 @@ export class SmsService {
 
     try {
       this.logger.debug(
-        `Sending verification SMS to ${message.to} using template ${message.template}`
+        `Sending verification SMS to ${maskPhone(message.to)} using template ${message.template}`
       );
 
       const response = await this.coreService.verify(message);
@@ -70,7 +76,7 @@ export class SmsService {
         );
       } else {
         this.logger.warn(
-          `SMS sending failed for ${message.to}: ${response.error} (${response.errorCode})`
+          `SMS sending failed for ${maskPhone(message.to)}: ${redactPhones(String(response.error))} (${response.errorCode}, ${response.certainty})`
         );
       }
 
@@ -80,13 +86,17 @@ export class SmsService {
 
       if (error instanceof SmsException) {
         this.logger.error(
-          `SMS sending failed for ${message.to} after ${duration}ms: ${error.message}`,
-          error.stack
+          `SMS sending failed for ${maskPhone(message.to)} after ${duration}ms: ${redactPhones(error.message)}`,
+          error.stack ? redactPhones(error.stack) : undefined
         );
       } else {
         this.logger.error(
-          `Unexpected error sending SMS to ${message.to} after ${duration}ms`,
-          error instanceof Error ? error.stack : String(error)
+          `Unexpected error sending SMS to ${maskPhone(message?.to)} after ${duration}ms`,
+          redactPhones(
+            error instanceof Error
+              ? error.stack || error.message
+              : String(error)
+          )
         );
       }
 
@@ -106,7 +116,7 @@ export class SmsService {
   createVerificationMessage(
     to: string,
     template: string,
-    tokens: Record<string, unknown> | unknown[],
+    tokens: Record<string, unknown> | readonly unknown[],
     options: {
       driver?: DriverType;
       fallback?: boolean;
@@ -119,6 +129,41 @@ export class SmsService {
       tokens,
       options
     );
+  }
+
+  /**
+   * Look up the delivery status of an accepted message.
+   *
+   * Provider and transport failures are returned as `status: 'UNKNOWN'` with
+   * `error`; a driver without status support returns `supported: false`.
+   *
+   * @param messageId Provider message id returned by `verify()`
+   * @param driver Driver that accepted the message (default driver if omitted)
+   */
+  async getStatus(
+    messageId: string,
+    driver?: DriverType
+  ): Promise<ISmsStatusResult> {
+    return this.coreService.getStatus(messageId, driver);
+  }
+
+  /**
+   * Batch form of `getStatus`; results are in the order of `messageIds`.
+   */
+  async getStatuses(
+    messageIds: readonly string[],
+    driver?: DriverType
+  ): Promise<ISmsStatusResult[]> {
+    return this.coreService.getStatuses(messageIds, driver);
+  }
+
+  /**
+   * Capability flags (pattern, status, token rules...) for a driver.
+   *
+   * @param driver Driver type (default driver if omitted)
+   */
+  getCapabilities(driver?: DriverType): ISmsDriverCapabilities {
+    return this.coreService.getCapabilities(driver);
   }
 
   /**
@@ -242,11 +287,21 @@ export class SmsService {
           const response = await this.verify(message);
           return { index: i + index, response };
         } catch (error) {
+          // Validation and configuration errors are thrown before anything
+          // is sent; any other thrown error leaves the outcome unknown.
+          const definite =
+            error instanceof MessageValidationException ||
+            error instanceof ConfigurationException;
           const errorResponse: ISmsResponse = {
             success: false,
-            error: error instanceof Error ? error.message : String(error),
+            error: redactPhones(
+              error instanceof Error ? error.message : String(error)
+            ),
             errorCode:
               error instanceof SmsException ? error._code : 'UNKNOWN_ERROR',
+            certainty: definite ? 'REJECTED' : 'UNKNOWN',
+            submissionStatus: definite ? 'rejected' : 'unknown',
+            ...(definite ? { rejection: 'OTHER' as const } : {}),
           };
 
           if (failFast) {

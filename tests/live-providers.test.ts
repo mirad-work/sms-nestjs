@@ -54,7 +54,7 @@ describe('opt-in live provider contract', () => {
         to: phone,
         driver: DriverType.MELIPAYAMAK,
         template: process.env.SMS_MELIPAYAMAK_TEMPLATE || '496378',
-        tokens: { one: token },
+        tokens: [token],
       });
 
       expect(kavenegar).toMatchObject({
