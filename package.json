@@ -1,11 +1,11 @@
 {
   "name": "@mirad-work/sms-nestjs",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "NestJS adapter for @mirad-work/sms-core",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "peerDependencies": {
-    "@mirad-work/sms-core": "^0.5.1",
+    "@mirad-work/sms-core": "^0.6.1",
     "@nestjs/common": "^8.0.0 || ^9.0.0 || ^10.0.0 || ^11.0.0",
     "@nestjs/config": "^2.0.0 || ^3.0.0 || ^4.0.0"
   },
@@ -16,7 +16,7 @@
     "@babel/plugin-transform-class-properties": "^7.27.1",
     "@babel/preset-env": "^7.28.3",
     "@babel/preset-typescript": "^7.27.1",
-    "@mirad-work/sms-core": "^0.5.1",
+    "@mirad-work/sms-core": "^0.6.1",
     "@nestjs/common": "^11.0.0",
     "@nestjs/config": "^4.0.0",
     "@nestjs/testing": "^11.0.0",
@@ -54,7 +54,7 @@
     "validate": "npm run typecheck && npm run typecheck:examples && npm run lint:check && npm run test:ci",
     "prepublishOnly": "npm run validate && npm run build",
     "preversion": "npm run validate",
-    "postversion": "git push origin main && git push origin --tags",
+    "postversion": "git push origin main && git push origin --tags && git push github main && git push github --tags",
     "format": "prettier --write \"src/**/*.{ts,js,json,md}\"",
     "format:check": "prettier --check \"src/**/*.{ts,js,json,md}\"",
     "ci": "npm run validate && npm run build"
@@ -72,5 +72,13 @@
   "engines": {
     "node": ">=18.0.0",
     "npm": ">=8.0.0"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mirad-work/sms-nestjs.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mirad-work/sms-nestjs/issues"
+  },
+  "homepage": "https://github.com/mirad-work/sms-nestjs#readme"
 }
