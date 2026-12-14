@@ -31,6 +31,9 @@ this adapter unchanged.
 
 - Recipient phone numbers are no longer logged. The four log lines that printed `message.to` now
   print a masked number (`0912***4567`), and error messages and stack traces are redacted too.
+- Inherited from sms-core 0.7.0: an accepted send always carries its exact `messageId` as a string
+  (otherwise the result is `UNKNOWN`), HTTP redirects are never followed, and `error` /
+  `providerCode` never contain provider free text.
 
 ### Changed
 
