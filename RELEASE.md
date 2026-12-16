@@ -4,8 +4,8 @@ This document explains how to release a new version of `@mirad-work/sms-nestjs` 
 
 ## Prerequisites
 
-1. **NPM Token**: Ensure a current granular npm token with publish permission and 2FA bypass is
-   configured in GitHub Actions secrets as `NPM_TOKEN`
+1. **Trusted publishing**: npmjs.com trusts this repository's `.github/workflows/publish.yml` running in
+   the GitHub environment `mirad` (OpenID Connect). No npm token is stored in GitHub
 2. **Repository Access**: You need push access to the repository to create tags
 
 ## Release Steps
@@ -86,7 +86,8 @@ Once the tag is pushed, GitHub Actions will automatically:
 ### Publish to NPM
 
 - Publishes the package to npm registry
-- Uses NPM_TOKEN from repository secrets
+- Runs in `.github/workflows/publish.yml` (environment `mirad`) and authenticates with npm trusted
+  publishing (OIDC)
 - Only runs on version tags
 
 ### Security Audit
@@ -115,7 +116,8 @@ If you need to manually trigger a release:
 1. **Tests Failing**: Fix any failing tests before version bump
 2. **Lint Errors**: Run `npm run lint:fix` to auto-fix issues
 3. **Type Errors**: Run `npm run typecheck` to identify type issues
-4. **NPM Token Issues**: Ensure `NPM_TOKEN` is properly configured in GitHub secrets
+4. **Publish auth errors**: Check the trusted publisher on npmjs.com names `publish.yml` and environment
+   `mirad`, and that the workflow runs npm >= 11.5.1
 
 ### Rollback
 
